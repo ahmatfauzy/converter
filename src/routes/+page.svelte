@@ -167,7 +167,7 @@
 					duration: 0.56
 				})
 				.from(
-					'.confetti',
+					'.celebration .confetti',
 					{ autoAlpha: 0, y: -12, scale: 0.4, rotation: -18, stagger: 0.045, duration: 0.32 },
 					'-=0.34'
 				)

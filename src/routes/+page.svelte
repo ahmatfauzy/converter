@@ -223,7 +223,14 @@
 			};
 			worker.addEventListener('message', handleMessage);
 			worker.addEventListener('error', handleError);
-			worker.postMessage(request);
+			try {
+				const message =
+					request.type === 'parse' ? { ...request, files: Array.from(request.files) } : request;
+				worker.postMessage(message);
+			} catch (error) {
+				cleanup();
+				reject(error instanceof Error ? error : new Error('Worker gagal menerima file.'));
+			}
 		});
 	}
 

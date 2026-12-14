@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { Confetti } from 'svelte-confetti';
 	import StepIndicator from '#lib/components/flipsheet/StepIndicator.svelte';
 	import {
 		formatFileSize,
@@ -11,17 +12,13 @@
 
 	type PageState = 'landing' | 'workspace' | 'success';
 	type WorkerRequest =
-		| { type: 'parse'; file: File; encoding: EncodingChoice; delimiter: DelimiterChoice }
+		| { type: 'parse'; files: File[]; encoding: EncodingChoice; delimiter: DelimiterChoice }
 		| { type: 'convert'; filename: string; sheetName: string; headers: boolean; autoFit: boolean };
 	type WorkerMessage =
 		| { type: 'progress'; percent: number; message: string }
 		| {
 				type: 'parsed';
-				encoding: Exclude<EncodingChoice, 'auto'>;
-				delimiter: Exclude<DelimiterChoice, 'auto'>;
-				rowCount: number;
-				columnCount: number;
-				previewRows: string[][];
+				files: ParsedFile[];
 		  }
 		| {
 				type: 'converted';
@@ -30,9 +27,17 @@
 				size: number;
 				rows: number;
 				columns: number;
-				sheetName: string;
+				sheets: number;
 		  }
 		| { type: 'error'; message: string };
+	type ParsedFile = {
+		name: string;
+		encoding: Exclude<EncodingChoice, 'auto'>;
+		delimiter: Exclude<DelimiterChoice, 'auto'>;
+		rowCount: number;
+		columnCount: number;
+		previewRows: string[][];
+	};
 	type ParseResult = Extract<WorkerMessage, { type: 'parsed' }>;
 	type ConvertResult = Extract<WorkerMessage, { type: 'converted' }>;
 	type GsapInstance = typeof import('gsap').gsap;
@@ -44,13 +49,16 @@
 	let gsap = $state<GsapInstance | null>(null);
 	let prefersReducedMotion = $state(false);
 	let filePicker = $state<HTMLInputElement | undefined>(undefined);
-	let selectedFile = $state<File | null>(null);
-	let parsedData = $state<ParseResult | null>(null);
+	let selectedFiles = $state<File[]>([]);
+	let parsedFiles = $state<ParsedFile[]>([]);
+	let activeFileIndex = $state(0);
+	let parsedData = $derived(parsedFiles[activeFileIndex] ?? null);
 	let generatedFile = $state<Blob | null>(null);
 	let generatedFilename = $state('');
 	let generatedSize = $state(0);
 	let generatedRows = $state(0);
 	let generatedColumns = $state(0);
+	let generatedSheets = $state(0);
 	let sheetName = $state('Sheet1');
 	let filenameInput = $state('');
 	let encodingChoice = $state<EncodingChoice>('auto');
@@ -83,7 +91,7 @@
 		return current.previewRows.slice(firstDataRow, firstDataRow + 5);
 	});
 	let validFilename = $derived(!validateOutputFilename(filenameInput));
-	let validSheetName = $derived(!validateWorksheetName(sheetName));
+	let validSheetName = $derived(selectedFiles.length > 1 || !validateWorksheetName(sheetName));
 	let canConvert = $derived(parseReady && !isWorking && validFilename && validSheetName);
 
 	onMount(() => {
@@ -233,10 +241,10 @@
 		return 'UTF-8';
 	}
 
-	async function parseCurrentFile(returnToWorkspace: boolean) {
-		if (!selectedFile) return;
+	async function parseCurrentFiles(returnToWorkspace: boolean) {
+		if (selectedFiles.length === 0) return;
 		parseReady = false;
-		parsedData = null;
+		parsedFiles = [];
 		isWorking = true;
 		operation = 'parse';
 		progressPercent = 4;
@@ -245,12 +253,13 @@
 		try {
 			const result = await sendToWorker({
 				type: 'parse',
-				file: selectedFile,
+				files: selectedFiles,
 				encoding: encodingChoice,
 				delimiter: delimiterChoice
 			});
 			if (result.type !== 'parsed') throw new Error('Pratinjau CSV tidak dapat dibuat.');
-			parsedData = result;
+			parsedFiles = result.files;
+			activeFileIndex = 0;
 			parseReady = true;
 			progressPercent = 100;
 			progressMessage = 'File siap dikonversi.';
@@ -264,50 +273,54 @@
 		}
 	}
 
-	async function chooseFile(file: File | undefined) {
-		if (!file || isWorking) return;
+	async function chooseFiles(files: File[]) {
+		if (files.length === 0 || isWorking) return;
 		errorMessage = '';
-		if (!file.name.toLowerCase().endsWith('.csv')) {
-			errorMessage = 'File belum diproses. Pilih file dengan ekstensi .csv.';
-			return;
-		}
-		if (file.size === 0) {
-			errorMessage = 'File CSV kosong. Pilih file yang memiliki data.';
-			return;
-		}
-		if (file.size > MAX_FILE_SIZE) {
-			errorMessage = `Ukuran file maksimal ${formatFileSize(MAX_FILE_SIZE)} agar tetap lancar diproses di browser.`;
-			return;
+		for (const file of files) {
+			if (!file.name.toLowerCase().endsWith('.csv')) {
+				errorMessage = `${file.name} bukan file CSV. Pilih file dengan ekstensi .csv.`;
+				return;
+			}
+			if (file.size === 0) {
+				errorMessage = `${file.name} kosong. Pilih file yang memiliki data.`;
+				return;
+			}
+			if (file.size > MAX_FILE_SIZE) {
+				errorMessage = `${file.name} melebihi batas ukuran ${formatFileSize(MAX_FILE_SIZE)}.`;
+				return;
+			}
 		}
 
-		selectedFile = file;
-		filenameInput = file.name.replace(/\.csv$/i, '');
+		selectedFiles = files;
+		parsedFiles = [];
+		activeFileIndex = 0;
+		filenameInput = files.length === 1 ? files[0].name.replace(/\.csv$/i, '') : 'combined';
 		sheetName = 'Sheet1';
 		encodingChoice = 'auto';
 		delimiterChoice = 'auto';
 		firstRowIsHeader = true;
 		autoFitColumns = true;
-		await parseCurrentFile(false);
+		await parseCurrentFiles(false);
 	}
 
 	function onFileInput(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
-		void chooseFile(input.files?.[0]);
+		void chooseFiles(Array.from(input.files ?? []));
 		input.value = '';
 	}
 
 	function onDrop(event: DragEvent) {
 		event.preventDefault();
 		isDragging = false;
-		void chooseFile(event.dataTransfer?.files[0]);
+		void chooseFiles(Array.from(event.dataTransfer?.files ?? []));
 	}
 
 	function reparseForSettings() {
-		if (selectedFile && !isWorking) void parseCurrentFile(true);
+		if (selectedFiles.length > 0 && !isWorking) void parseCurrentFiles(true);
 	}
 
 	async function convertFile() {
-		if (!selectedFile || !parseReady || isWorking) return;
+		if (selectedFiles.length === 0 || !parseReady || isWorking) return;
 		const nameError = validateOutputFilename(filenameInput);
 		const sheetError = validateWorksheetName(sheetName);
 		if (nameError || sheetError) {
@@ -336,6 +349,7 @@
 			generatedSize = result.size;
 			generatedRows = result.rows;
 			generatedColumns = result.columns;
+			generatedSheets = result.sheets;
 			progressPercent = 100;
 			progressMessage = 'File Excel berhasil dibuat.';
 			pageState = 'success';
@@ -361,13 +375,15 @@
 		conversionWorker?.terminate();
 		conversionWorker = undefined;
 		pageState = 'landing';
-		selectedFile = null;
-		parsedData = null;
+		selectedFiles = [];
+		parsedFiles = [];
+		activeFileIndex = 0;
 		generatedFile = null;
 		generatedFilename = '';
 		generatedSize = 0;
 		generatedRows = 0;
 		generatedColumns = 0;
+		generatedSheets = 0;
 		filenameInput = '';
 		sheetName = 'Sheet1';
 		encodingChoice = 'auto';
@@ -409,19 +425,6 @@
 			<span class="brand-mark" aria-hidden="true">▦</span>
 			<span>Flip<span class="brand-accent">Sheet.</span></span>
 		</a>
-		<div class="nav-links">
-			<a
-				href="#converter"
-				onclick={(event) => {
-					event.preventDefault();
-					startOver();
-				}}
-			>
-				Converter
-			</a>
-			<a href="#how">How it works</a>
-			<a href="#faq">FAQ</a>
-		</div>
 	</nav>
 </header>
 
@@ -439,12 +442,12 @@
 				</p>
 			</div>
 
-			<section class="panel upload-panel" aria-label="Upload a CSV file">
+			<section class="panel upload-panel" aria-label="Upload CSV files">
 				<StepIndicator current={1} />
 				<div
 					class="drop-zone"
 					role="region"
-					aria-label="CSV upload drop zone"
+					aria-label="CSV files upload drop zone"
 					class:drag-active={isDragging}
 					ondragenter={(event) => {
 						event.preventDefault();
@@ -473,14 +476,15 @@
 							<path d="M24 33V7M13 18L24 7l11 11M8 29v12h32V29" />
 						</svg>
 					</div>
-					<h2>Drop your CSV file here</h2>
-					<p>or select a file from your device</p>
+					<h2>Drop your CSV files here</h2>
+					<p>or select files from your device</p>
 					<input
 						class="visually-hidden"
 						bind:this={filePicker}
 						type="file"
+						multiple
 						accept=".csv,text/csv"
-						aria-label="Choose a CSV file"
+						aria-label="Choose CSV files"
 						onchange={onFileInput}
 					/>
 					<button
@@ -489,9 +493,11 @@
 						disabled={isWorking}
 						onclick={() => filePicker?.click()}
 					>
-						<span aria-hidden="true">＋</span> Choose CSV file
+						<span aria-hidden="true">＋</span> Choose CSV files
 					</button>
-					<div class="small">Supports .csv files · Up to {formatFileSize(MAX_FILE_SIZE)}</div>
+					<div class="small">
+						Select multiple .csv files · Up to {formatFileSize(MAX_FILE_SIZE)} each
+					</div>
 					{#if isWorking && operation === 'parse'}
 						<div class="progress-state" aria-live="polite">
 							<div class="progress-copy">
@@ -545,25 +551,49 @@
 			</div>
 			<section class="panel workspace-panel" aria-label="CSV conversion workspace">
 				<StepIndicator current={2} />
-				{#if selectedFile}
-					<div class="file-card">
-						<div class="file-icon" aria-hidden="true">CSV</div>
-						<div class="file-info">
-							<strong>{selectedFile.name}</strong>
-							<div class="small" id="file-metadata">
-								{formatFileSize(selectedFile.size)}
-								{#if parsedData}
-									· {Math.max(parsedData.rowCount - (firstRowIsHeader ? 1 : 0), 0).toLocaleString()} rows
-									· {parsedData.columnCount.toLocaleString()} columns · {formatDelimiter(
-										parsedData.delimiter
-									)} · {formatEncoding(parsedData.encoding)}
+				{#if selectedFiles.length > 0}
+					<div class="selected-files" aria-label="Selected CSV files">
+						{#each selectedFiles as file, index (file.name + index)}
+							{@const parsedFile = parsedFiles[index]}
+							<div class="file-card" class:active-file={activeFileIndex === index}>
+								<div class="file-icon" aria-hidden="true">CSV</div>
+								<div class="file-info">
+									<strong>{file.name}</strong>
+									<div class="small">
+										{formatFileSize(file.size)}
+										{#if parsedFile}
+											· {Math.max(
+												parsedFile.rowCount - (firstRowIsHeader ? 1 : 0),
+												0
+											).toLocaleString()} rows · {parsedFile.columnCount.toLocaleString()} columns · {formatDelimiter(
+												parsedFile.delimiter
+											)} · {formatEncoding(parsedFile.encoding)}
+										{/if}
+									</div>
+								</div>
+								{#if selectedFiles.length > 1}
+									<button
+										class="preview-file-button"
+										type="button"
+										aria-pressed={activeFileIndex === index}
+										disabled={isWorking}
+										title={`Preview ${file.name}`}
+										onclick={() => (activeFileIndex = index)}
+									>
+										Preview
+									</button>
 								{/if}
 							</div>
-						</div>
-						<button class="remove-button" type="button" onclick={startOver} disabled={isWorking}>
-							Remove <span aria-hidden="true">×</span>
-						</button>
+						{/each}
 					</div>
+					<button
+						class="remove-button remove-files-button"
+						type="button"
+						onclick={startOver}
+						disabled={isWorking}
+					>
+						Remove all files <span aria-hidden="true">×</span>
+					</button>
 
 					{#if errorMessage}
 						<p class="error-message" role="alert">{errorMessage}</p>
@@ -673,14 +703,22 @@
 								/><span>{filenameInput.toLowerCase().endsWith('.xlsx') ? '' : '.xlsx'}</span>
 							</span>
 						</label>
-						<label>
-							Worksheet name
-							<input bind:value={sheetName} maxlength="31" aria-invalid={!validSheetName} />
-						</label>
+						{#if selectedFiles.length === 1}
+							<label>
+								Worksheet name
+								<input bind:value={sheetName} maxlength="31" aria-invalid={!validSheetName} />
+							</label>
+						{/if}
 					</div>
 					{#if !validFilename || !validSheetName}
 						<p class="field-error" role="alert">
-							{validateOutputFilename(filenameInput) ?? validateWorksheetName(sheetName)}
+							{validateOutputFilename(filenameInput) ??
+								(selectedFiles.length === 1 ? validateWorksheetName(sheetName) : null)}
+						</p>
+					{/if}
+					{#if selectedFiles.length > 1}
+						<p class="local-note">
+							Each CSV will become a separate worksheet named after its file.
 						</p>
 					{/if}
 
@@ -717,6 +755,19 @@
 			</section>
 		</section>
 	{:else}
+		{#if !prefersReducedMotion}
+			<div class="fullscreen-confetti" aria-hidden="true">
+				<Confetti
+					x={[-5, 5]}
+					y={[0, 0.1]}
+					delay={[500, 2000]}
+					infinite={true}
+					duration={5000}
+					amount={200}
+					fallDistance="100vh"
+				/>
+			</div>
+		{/if}
 		<section class="success panel" aria-labelledby="success-title">
 			<div class="celebration" aria-hidden="true">
 				<div class="checkmark">✓</div>
@@ -734,8 +785,9 @@
 				<div class="file-info">
 					<strong>{generatedFilename}</strong>
 					<div class="small">
-						{formatFileSize(generatedSize)} · {generatedRows.toLocaleString()} rows · {generatedColumns.toLocaleString()}
-						columns · 1 sheet
+						{formatFileSize(generatedSize)} · {generatedRows.toLocaleString()} rows · up to {generatedColumns.toLocaleString()}
+						columns · {generatedSheets}
+						{generatedSheets === 1 ? 'sheet' : 'sheets'}
 					</div>
 				</div>
 				<strong class="ready-label"><span aria-hidden="true">✓</span> Ready</strong>
@@ -756,6 +808,18 @@
 </footer>
 
 <style>
+	.fullscreen-confetti {
+		position: fixed;
+		z-index: 20;
+		top: -50px;
+		left: 0;
+		display: flex;
+		width: 100vw;
+		height: 100vh;
+		justify-content: center;
+		overflow: hidden;
+		pointer-events: none;
+	}
 	.site-header {
 		background: white;
 		border-bottom: 1px solid var(--line);
@@ -792,20 +856,6 @@
 	}
 	.brand-accent {
 		color: var(--coral);
-	}
-	.nav-links {
-		display: flex;
-		align-items: center;
-		gap: 24px;
-	}
-	.nav-links a {
-		color: var(--ink);
-		font-size: 13px;
-		font-weight: 700;
-		text-decoration: none;
-	}
-	.nav-links a:hover {
-		color: var(--primary-dark);
 	}
 	.page-main {
 		width: min(100%, 960px);
@@ -1058,6 +1108,11 @@
 	.workspace-panel {
 		border-left-color: var(--primary);
 	}
+	.selected-files {
+		display: grid;
+		gap: 10px;
+		margin-bottom: 8px;
+	}
 	.file-card {
 		display: flex;
 		align-items: center;
@@ -1066,6 +1121,9 @@
 		padding: 15px;
 		border-radius: 12px;
 		background: var(--primary-bg);
+	}
+	.file-card.active-file {
+		border: 1px solid var(--primary);
 	}
 	.file-icon {
 		flex: 0 0 auto;
@@ -1101,6 +1159,25 @@
 	.remove-button span {
 		font-size: 19px;
 		vertical-align: -1px;
+	}
+	.remove-files-button {
+		display: block;
+		margin: 0 0 18px auto;
+	}
+	.preview-file-button {
+		flex: 0 0 auto;
+		padding: 8px 12px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: white;
+		color: var(--primary-dark);
+		font-size: 12px;
+		font-weight: 750;
+	}
+	.preview-file-button[aria-pressed='true'] {
+		border-color: var(--primary-dark);
+		background: var(--primary-dark);
+		color: white;
 	}
 	.section-title {
 		display: flex;
@@ -1369,14 +1446,6 @@
 			padding: 15px;
 			gap: 10px;
 		}
-		.nav-links {
-			gap: 10px;
-			flex-shrink: 0;
-		}
-		.nav-links a {
-			font-size: 11px;
-			white-space: nowrap;
-		}
 		.brand {
 			font-size: 23px;
 			flex-shrink: 0;
@@ -1430,12 +1499,6 @@
 	@media (max-width: 380px) {
 		.site-nav {
 			gap: 6px;
-		}
-		.nav-links {
-			gap: 5px;
-		}
-		.nav-links a {
-			font-size: 9px;
 		}
 		.brand {
 			font-size: 19px;

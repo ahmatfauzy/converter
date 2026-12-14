@@ -31,6 +31,13 @@ type WorkerRequest =
 			headers: boolean;
 			autoFit: boolean;
 	  };
+type ConvertedFile = {
+	buffer: ArrayBuffer;
+	filename: string;
+	size: number;
+	rows: number;
+	columns: number;
+};
 
 let parsedCsvs: Array<{ name: string; csv: ParsedCsv }> = [];
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -73,65 +80,36 @@ async function parseFiles(files: File[], encoding: EncodingChoice, delimiter: De
 	scope.postMessage({ type: 'parsed', files: previews });
 }
 
-function worksheetNameFromFilename(filename: string, index: number, usedNames: Set<string>) {
-	const invalidCharacters = new Set(['\\', '/', '?', '*', '[', ']', ':']);
-	const baseName = [...filename.replace(/\.csv$/i, '')]
-		.map((character) =>
-			invalidCharacters.has(character) || character.charCodeAt(0) < 32 ? ' ' : character
-		)
-		.join('')
-		.trim()
-		.replace(/^'+|'+$/g, '')
-		.slice(0, 31)
-		.trim();
-	const base = baseName || `Sheet ${index + 1}`;
-	let candidate = base;
-	let duplicateIndex = 2;
-
-	while (usedNames.has(candidate.toLocaleLowerCase())) {
-		const suffix = ` (${duplicateIndex})`;
-		candidate = `${base.slice(0, 31 - suffix.length).trimEnd()}${suffix}`;
-		duplicateIndex += 1;
-	}
-
-	usedNames.add(candidate.toLocaleLowerCase());
-	return candidate;
-}
-
 async function makeWorkbook(options: Extract<WorkerRequest, { type: 'convert' }>) {
 	if (parsedCsvs.length === 0) throw new Error('Data CSV belum siap. Pilih ulang file CSV.');
-	const filenameError = validateOutputFilename(options.filename);
-	if (filenameError) throw new Error(filenameError);
 	if (parsedCsvs.length === 1) {
+		const filenameError = validateOutputFilename(options.filename);
+		if (filenameError) throw new Error(filenameError);
 		const sheetError = validateWorksheetName(options.sheetName);
 		if (sheetError) throw new Error(sheetError);
 	}
 
-	const workbook = new ExcelJS.Workbook();
-	workbook.creator = 'FlipSheet';
-	workbook.created = new Date();
 	const dataRowOffset = options.headers ? 1 : 0;
-	const totalDataRows = parsedCsvs.reduce(
-		(total, { csv }) => total + Math.max(csv.rows.length - dataRowOffset, 0),
-		0
-	);
-	const totalColumns = Math.max(...parsedCsvs.map(({ csv }) => csv.columnCount));
-	const usedSheetNames = new Set<string>();
+	const convertedFiles: ConvertedFile[] = [];
+	const transferables: ArrayBuffer[] = [];
 
 	for (const [fileIndex, { name, csv }] of parsedCsvs.entries()) {
-		const worksheetName =
-			parsedCsvs.length === 1
-				? options.sheetName.trim()
-				: worksheetNameFromFilename(name, fileIndex, usedSheetNames);
-		const worksheet = workbook.addWorksheet(worksheetName);
+		const workbook = new ExcelJS.Workbook();
+		workbook.creator = 'FlipSheet';
+		workbook.created = new Date();
+		const worksheet = workbook.addWorksheet(
+			parsedCsvs.length === 1 ? options.sheetName.trim() : 'Sheet1'
+		);
 		const columnCount = csv.columnCount;
 		const sourceRows = csv.rows;
 		const headerValues = options.headers ? (sourceRows[0] ?? []) : [];
 		const dataRows = sourceRows.slice(dataRowOffset);
+		const progressStart = 10 + (fileIndex / parsedCsvs.length) * 80;
+		const progressRange = 80 / parsedCsvs.length;
 
 		progress(
-			12 + Math.round((fileIndex / parsedCsvs.length) * 65),
-			`Menyiapkan worksheet ${fileIndex + 1} dari ${parsedCsvs.length}…`
+			Math.round(progressStart),
+			`Menyiapkan file ${fileIndex + 1} dari ${parsedCsvs.length}: ${name}`
 		);
 
 		const widths = Array.from({ length: columnCount }, (_, index) => {
@@ -176,30 +154,33 @@ async function makeWorkbook(options: Extract<WorkerRequest, { type: 'convert' }>
 					)
 				);
 			}
-			const progressRatio = (fileIndex + end / dataRows.length) / parsedCsvs.length;
-			progress(12 + Math.round(progressRatio * 65), 'Menyusun data Excel…');
+			const progressRatio = end / dataRows.length;
+			progress(
+				Math.round(progressStart + progressRange * progressRatio * 0.75),
+				`Menyusun ${name}…`
+			);
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
+
+		progress(Math.round(progressStart + progressRange * 0.8), `Membuat ${name}.xlsx…`);
+		const written = await workbook.xlsx.writeBuffer();
+		const bytes = new Uint8Array(written);
+		const transferable = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+		transferables.push(transferable);
+		convertedFiles.push({
+			buffer: transferable,
+			filename: toXlsxFilename(
+				parsedCsvs.length === 1 ? options.filename : name.replace(/\.csv$/i, '')
+			),
+			size: bytes.byteLength,
+			rows: Math.max(csv.rows.length - dataRowOffset, 0),
+			columns: columnCount
+		});
+		progress(Math.round(progressStart + progressRange), `File ${fileIndex + 1} siap.`);
 	}
 
-	progress(78, 'Membuat file Excel…');
-	const written = await workbook.xlsx.writeBuffer();
-	const bytes = new Uint8Array(written);
-	const transferable = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-	const outputFilename = toXlsxFilename(options.filename);
-	progress(96, 'Menyiapkan file untuk diunduh…');
-	scope.postMessage(
-		{
-			type: 'converted',
-			buffer: transferable,
-			filename: outputFilename,
-			size: bytes.byteLength,
-			rows: totalDataRows,
-			columns: totalColumns,
-			sheets: parsedCsvs.length
-		},
-		[transferable]
-	);
+	progress(98, 'Menyiapkan file untuk diunduh…');
+	scope.postMessage({ type: 'converted', files: convertedFiles }, transferables);
 }
 
 async function handleRequest(event: MessageEvent<WorkerRequest>) {

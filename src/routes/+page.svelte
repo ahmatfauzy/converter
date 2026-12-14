@@ -22,14 +22,22 @@
 		  }
 		| {
 				type: 'converted';
-				buffer: ArrayBuffer;
-				filename: string;
-				size: number;
-				rows: number;
-				columns: number;
-				sheets: number;
+				files: Array<{
+					buffer: ArrayBuffer;
+					filename: string;
+					size: number;
+					rows: number;
+					columns: number;
+				}>;
 		  }
 		| { type: 'error'; message: string };
+	type GeneratedFile = {
+		blob: Blob;
+		filename: string;
+		size: number;
+		rows: number;
+		columns: number;
+	};
 	type ParsedFile = {
 		name: string;
 		encoding: Exclude<EncodingChoice, 'auto'>;
@@ -53,12 +61,7 @@
 	let parsedFiles = $state<ParsedFile[]>([]);
 	let activeFileIndex = $state(0);
 	let parsedData = $derived(parsedFiles[activeFileIndex] ?? null);
-	let generatedFile = $state<Blob | null>(null);
-	let generatedFilename = $state('');
-	let generatedSize = $state(0);
-	let generatedRows = $state(0);
-	let generatedColumns = $state(0);
-	let generatedSheets = $state(0);
+	let generatedFiles = $state<GeneratedFile[]>([]);
 	let sheetName = $state('Sheet1');
 	let filenameInput = $state('');
 	let encodingChoice = $state<EncodingChoice>('auto');
@@ -90,7 +93,7 @@
 		const firstDataRow = firstRowIsHeader ? 1 : 0;
 		return current.previewRows.slice(firstDataRow, firstDataRow + 5);
 	});
-	let validFilename = $derived(!validateOutputFilename(filenameInput));
+	let validFilename = $derived(selectedFiles.length > 1 || !validateOutputFilename(filenameInput));
 	let validSheetName = $derived(selectedFiles.length > 1 || !validateWorksheetName(sheetName));
 	let canConvert = $derived(parseReady && !isWorking && validFilename && validSheetName);
 
@@ -301,7 +304,7 @@
 		selectedFiles = files;
 		parsedFiles = [];
 		activeFileIndex = 0;
-		filenameInput = files.length === 1 ? files[0].name.replace(/\.csv$/i, '') : 'combined';
+		filenameInput = files.length === 1 ? files[0].name.replace(/\.csv$/i, '') : '';
 		sheetName = 'Sheet1';
 		encodingChoice = 'auto';
 		delimiterChoice = 'auto';
@@ -328,7 +331,7 @@
 
 	async function convertFile() {
 		if (selectedFiles.length === 0 || !parseReady || isWorking) return;
-		const nameError = validateOutputFilename(filenameInput);
+		const nameError = selectedFiles.length === 1 ? validateOutputFilename(filenameInput) : null;
 		const sheetError = validateWorksheetName(sheetName);
 		if (nameError || sheetError) {
 			errorMessage = nameError ?? sheetError ?? 'Periksa kembali pengaturan file.';
@@ -349,14 +352,12 @@
 				autoFit: autoFitColumns
 			});
 			if (result.type !== 'converted') throw new Error('File Excel tidak dapat dibuat.');
-			generatedFile = new Blob([result.buffer], {
-				type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-			});
-			generatedFilename = result.filename;
-			generatedSize = result.size;
-			generatedRows = result.rows;
-			generatedColumns = result.columns;
-			generatedSheets = result.sheets;
+			generatedFiles = result.files.map((file) => ({
+				...file,
+				blob: new Blob([file.buffer], {
+					type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+				})
+			}));
 			progressPercent = 100;
 			progressMessage = 'File Excel berhasil dibuat.';
 			pageState = 'success';
@@ -368,14 +369,15 @@
 		}
 	}
 
-	function downloadFile() {
-		if (!generatedFile) return;
-		const url = URL.createObjectURL(generatedFile);
-		const anchor = document.createElement('a');
-		anchor.href = url;
-		anchor.download = generatedFilename;
-		anchor.click();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	function downloadFiles() {
+		for (const file of generatedFiles) {
+			const url = URL.createObjectURL(file.blob);
+			const anchor = document.createElement('a');
+			anchor.href = url;
+			anchor.download = file.filename;
+			anchor.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		}
 	}
 
 	function startOver() {
@@ -385,12 +387,7 @@
 		selectedFiles = [];
 		parsedFiles = [];
 		activeFileIndex = 0;
-		generatedFile = null;
-		generatedFilename = '';
-		generatedSize = 0;
-		generatedRows = 0;
-		generatedColumns = 0;
-		generatedSheets = 0;
+		generatedFiles = [];
 		filenameInput = '';
 		sheetName = 'Sheet1';
 		encodingChoice = 'auto';
@@ -699,17 +696,19 @@
 								<option value="utf-16be">UTF-16 BE</option>
 							</select>
 						</label>
-						<label>
-							Output filename
-							<span class="input-suffix">
-								<input
-									bind:value={filenameInput}
-									aria-invalid={!validFilename}
-									autocomplete="off"
-									spellcheck="false"
-								/><span>{filenameInput.toLowerCase().endsWith('.xlsx') ? '' : '.xlsx'}</span>
-							</span>
-						</label>
+						{#if selectedFiles.length === 1}
+							<label>
+								Output filename
+								<span class="input-suffix">
+									<input
+										bind:value={filenameInput}
+										aria-invalid={!validFilename}
+										autocomplete="off"
+										spellcheck="false"
+									/><span>{filenameInput.toLowerCase().endsWith('.xlsx') ? '' : '.xlsx'}</span>
+								</span>
+							</label>
+						{/if}
 						{#if selectedFiles.length === 1}
 							<label>
 								Worksheet name
@@ -725,7 +724,7 @@
 					{/if}
 					{#if selectedFiles.length > 1}
 						<p class="local-note">
-							Each CSV will become a separate worksheet named after its file.
+							Each CSV will become a separate Excel file with the same filename.
 						</p>
 					{/if}
 
@@ -786,21 +785,26 @@
 				<span class="confetti confetti-six"></span>
 			</div>
 			<h1 id="success-title">All <em>done!</em></h1>
-			<p>Your Excel file is ready to download.</p>
-			<div class="file-card success-file">
-				<div class="file-icon xlsx-file" aria-hidden="true">XLSX</div>
-				<div class="file-info">
-					<strong>{generatedFilename}</strong>
-					<div class="small">
-						{formatFileSize(generatedSize)} · {generatedRows.toLocaleString()} rows · up to {generatedColumns.toLocaleString()}
-						columns · {generatedSheets}
-						{generatedSheets === 1 ? 'sheet' : 'sheets'}
+			<p>
+				{generatedFiles.length === 1
+					? 'Your Excel file is ready to download.'
+					: 'Your Excel files are ready to download.'}
+			</p>
+			{#each generatedFiles as file, index (`${index}:${file.filename}`)}
+				<div class="file-card success-file">
+					<div class="file-icon xlsx-file" aria-hidden="true">XLSX</div>
+					<div class="file-info">
+						<strong>{file.filename}</strong>
+						<div class="small">
+							{formatFileSize(file.size)} · {file.rows.toLocaleString()} rows · {file.columns.toLocaleString()}
+							columns
+						</div>
 					</div>
+					<strong class="ready-label"><span aria-hidden="true">✓</span> Ready</strong>
 				</div>
-				<strong class="ready-label"><span aria-hidden="true">✓</span> Ready</strong>
-			</div>
-			<button class="button primary download-button" type="button" onclick={downloadFile}>
-				↓ Download Excel
+			{/each}
+			<button class="button primary download-button" type="button" onclick={downloadFiles}>
+				↓ Download {generatedFiles.length === 1 ? 'Excel' : `${generatedFiles.length} Excel files`}
 			</button>
 			<button class="button secondary another-button" type="button" onclick={startOver}>
 				Convert another file

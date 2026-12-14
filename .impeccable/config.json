@@ -1,0 +1,89 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/routes/+page.svelte"
+        ],
+        "createdAt": "2026-12-14T04:06:29.778Z",
+        "reason": "Agent: AGENTS.md requires matching the supplied FlipSheet reference; its rounded converter panel intentionally uses a teal left accent."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:29.837Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; its panel accent is part of the reference design."
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:29.879Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; retain its original palette as the documented target while the rendered app uses adjusted contrast tokens."
+      },
+      {
+        "rule": "hard-offset-shadow",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:29.920Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; preserve its original hard shadow as part of the target style."
+      },
+      {
+        "rule": "icon-tile-stack",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:29.973Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; preserve its upload icon tile as part of the target layout."
+      },
+      {
+        "rule": "extreme-negative-tracking",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:30.020Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; preserve the original heading typography for comparison."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:30.077Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; retain its original preview table markup for comparison."
+      },
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:30.118Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; its sample states are retained verbatim as a target artifact."
+      },
+      {
+        "rule": "aphoristic-cadence",
+        "value": "*",
+        "files": [
+          "flipsheet-ui-reference.html"
+        ],
+        "createdAt": "2026-12-14T04:06:30.158Z",
+        "reason": "Agent: this supplied HTML is the visual comparison fixture; retain its original sample copy verbatim for comparison."
+      }
+    ]
+  }
+}

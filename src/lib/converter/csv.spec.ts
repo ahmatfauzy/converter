@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import {
+	decodeCsv,
+	detectDelimiter,
+	inferCellValue,
+	parseCsvBytes,
+	parseCsvText,
+	validateWorksheetName
+} from './csv';
+
+describe('CSV parsing', () => {
+	it('handles delimiters, escaped quotes, CRLF and quoted multiline fields', () => {
+		expect(
+			parseCsvText('name,description\r\n"Mira","first line\r\nsecond ""quoted"" line"\r\n', ',')
+		).toEqual([
+			['name', 'description'],
+			['Mira', 'first line\r\nsecond "quoted" line']
+		]);
+	});
+
+	it('preserves empty fields and does not add a row after a trailing newline', () => {
+		expect(parseCsvText('a,,c\n1,2,\n', ',')).toEqual([
+			['a', '', 'c'],
+			['1', '2', '']
+		]);
+	});
+
+	it('rejects an unclosed quoted field', () => {
+		expect(() => parseCsvText('name,notes\nMira,"unfinished', ',')).toThrow('belum ditutup');
+	});
+
+	it('rejects characters after a closing quote instead of silently joining them', () => {
+		expect(() => parseCsvText('name,notes\nMira,"quoted"changed', ',')).toThrow(
+			'setelah tanda kutip penutup'
+		);
+	});
+
+	it('detects semicolon, tab and pipe delimiters outside quoted content', () => {
+		expect(detectDelimiter('name;note\nA;"x;y"\nB;z')).toBe(';');
+		expect(detectDelimiter('name\tvalue\nA\t1')).toBe('\t');
+		expect(detectDelimiter('name|value\nA|1')).toBe('|');
+	});
+
+	it('detects UTF-8 BOM and Windows-1252 when UTF-8 is invalid', () => {
+		const utf8 = new Uint8Array([0xef, 0xbb, 0xbf, 0x6e, 0x61, 0x6d, 0x65]);
+		expect(decodeCsv(utf8, 'auto')).toEqual({ text: 'name', encoding: 'utf-8' });
+
+		const windows1252 = new Uint8Array([0x63, 0x61, 0x66, 0xe9]);
+		expect(decodeCsv(windows1252, 'auto')).toEqual({ text: 'café', encoding: 'windows-1252' });
+	});
+
+	it('parses a CSV using an explicitly selected alternative encoding', () => {
+		const utf16le = new Uint8Array([0xff, 0xfe, 0x6e, 0x00, 0x61, 0x00, 0x6d, 0x00, 0x65, 0x00]);
+		expect(parseCsvBytes(utf16le, 'auto', 'auto')).toMatchObject({
+			rows: [['name']],
+			encoding: 'utf-16le',
+			columnCount: 1
+		});
+	});
+});
+
+describe('safe Excel cell values', () => {
+	it('keeps leading zeroes, long identifiers and identifier columns as text', () => {
+		expect(inferCellValue('00123')).toBe('00123');
+		expect(inferCellValue('1234567890123456')).toBe('1234567890123456');
+		expect(inferCellValue('12345', 'Customer ID')).toBe('12345');
+	});
+
+	it('exports safe integers and decimals as numbers', () => {
+		expect(inferCellValue('125000', 'Price')).toBe(125000);
+		expect(inferCellValue('-24')).toBe(-24);
+		expect(inferCellValue('12.50', 'Amount')).toBe(12.5);
+	});
+
+	it('keeps formula-like text as text and empty cells blank', () => {
+		expect(inferCellValue('=SUM(A1:A2)')).toBe('=SUM(A1:A2)');
+		expect(inferCellValue('+cmd|/C calc.exe')).toBe('+cmd|/C calc.exe');
+		expect(inferCellValue('')).toBeNull();
+	});
+
+	it('validates worksheet names against Excel restrictions', () => {
+		expect(validateWorksheetName('Quarter 1')).toBeNull();
+		expect(validateWorksheetName('Sales/2026')).toContain('tidak boleh');
+		expect(validateWorksheetName('x'.repeat(32))).toContain('31 karakter');
+	});
+});

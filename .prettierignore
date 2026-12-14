@@ -7,3 +7,11 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# Project instructions, design references, and local tooling assets
+.agents/
+.impeccable/
+DESIGN.md
+flipsheet-ui-reference.html
+ref/
+skills-lock.json

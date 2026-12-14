@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { gsap } from 'gsap';
 	import { onDestroy, onMount } from 'svelte';
 	import StepIndicator from '#lib/components/flipsheet/StepIndicator.svelte';
 	import {
@@ -36,11 +35,13 @@
 		| { type: 'error'; message: string };
 	type ParseResult = Extract<WorkerMessage, { type: 'parsed' }>;
 	type ConvertResult = Extract<WorkerMessage, { type: 'converted' }>;
+	type GsapInstance = typeof import('gsap').gsap;
 	const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
 	let pageState = $state<PageState>('landing');
 	let conversionWorker: Worker | undefined;
 	let animationRoot = $state<HTMLElement | undefined>(undefined);
+	let gsap = $state<GsapInstance | null>(null);
 	let prefersReducedMotion = $state(false);
 	let filePicker = $state<HTMLInputElement | undefined>(undefined);
 	let selectedFile = $state<File | null>(null);
@@ -86,26 +87,39 @@
 	let canConvert = $derived(parseReady && !isWorking && validFilename && validSheetName);
 
 	onMount(() => {
-		const media = gsap.matchMedia();
-		media.add(
-			{
-				reduceMotion: '(prefers-reduced-motion: reduce)',
-				noPreference: '(prefers-reduced-motion: no-preference)'
-			},
-			(context) => {
-				prefersReducedMotion = Boolean(context.conditions?.reduceMotion);
-			}
-		);
-		return () => media.revert();
+		let disposed = false;
+		let media: ReturnType<GsapInstance['matchMedia']> | undefined;
+
+		void import('gsap').then((module) => {
+			if (disposed) return;
+
+			gsap = module.gsap;
+			media = module.gsap.matchMedia();
+			media.add(
+				{
+					reduceMotion: '(prefers-reduced-motion: reduce)',
+					noPreference: '(prefers-reduced-motion: no-preference)'
+				},
+				(context) => {
+					prefersReducedMotion = Boolean(context.conditions?.reduceMotion);
+				}
+			);
+		});
+
+		return () => {
+			disposed = true;
+			media?.revert();
+		};
 	});
 
 	$effect(() => {
 		const root = animationRoot;
 		const currentState = pageState;
-		if (!root || prefersReducedMotion) return;
+		const animation = gsap;
+		if (!animation || !root || prefersReducedMotion) return;
 
-		const context = gsap.context(() => {
-			const timeline = gsap.timeline({ defaults: { duration: 0.38, ease: 'power2.out' } });
+		const context = animation.context(() => {
+			const timeline = animation.timeline({ defaults: { duration: 0.38, ease: 'power2.out' } });
 
 			if (currentState === 'landing') {
 				timeline

@@ -1,56 +1,42 @@
-# sv
+# FlipSheet
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+FlipSheet converts CSV files into Excel workbooks in your browser. Files are processed locally and are not uploaded to a server.
 
-## Creating a project
+## Fitur
 
-If you're seeing this, you've probably already done this step. Congrats!
+- Pilih atau drag and drop satu atau beberapa file CSV (maksimal 50 MB per file).
+- Setiap CSV menjadi file XLSX terpisah dengan nama yang mengikuti file asal. Tombol download mengunduh semua hasil konversi.
+- Untuk satu CSV, nama file hasil dan nama worksheet bisa diatur. Untuk beberapa CSV, tiap workbook menggunakan worksheet `Sheet1`.
+- Pratinjau data, jumlah baris dan kolom, deteksi delimiter otomatis, serta pilihan delimiter koma, titik koma, tab, atau pipe.
+- Dukungan encoding UTF-8, Windows-1252, UTF-16 LE, dan UTF-16 BE.
+- Pilihan baris pertama sebagai header dan penyesuaian lebar kolom otomatis.
+- Kapitalisasi teks dipertahankan. ID, angka dengan nol di depan, angka panjang, dan nilai yang menyerupai formula dijaga sebagai teks; angka aman tetap bertipe angka di Excel.
+- File diproses di browser menggunakan Web Worker. XLSX menggunakan format ExcelJS.
+- Menghormati preferensi reduced motion; halaman sukses menampilkan confetti fullscreen bila animasi diizinkan.
 
-```sh
-# create a new project
-npx sv create my-app
-```
+## Teknologi
 
-To recreate this project with the same configuration:
+- SvelteKit, Svelte 5, dan TypeScript
+- Bun sebagai package manager
+- Tailwind CSS 4 dan shadcn-svelte
+- ExcelJS untuk membuat file XLSX
+- GSAP dan `svelte-confetti` untuk animasi
 
-```sh
-# recreate this project
-bun x sv@1.7.1 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" tailwindcss="plugins:typography,forms" playwright="demo:yes" --install bun my-app
-```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
+## Menjalankan secara lokal
 
 ```sh
-npx sv add tailwindcss
+bun install --frozen-lockfile
+bun run dev
 ```
 
-## Developing
+Buka alamat lokal yang ditampilkan Vite di terminal.
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Perintah proyek
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+bun run check       # sinkronisasi SvelteKit dan pemeriksaan tipe
+bun run lint        # pemeriksaan Prettier dan ESLint
+bun run test        # unit test dan end-to-end test
+bun run build       # production build
+bun run preview     # preview production build
 ```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.

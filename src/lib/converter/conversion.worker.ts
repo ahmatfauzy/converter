@@ -129,16 +129,9 @@ async function makeWorkbook(options: Extract<WorkerRequest, { type: 'convert' }>
 		worksheet.columns = widths.map((width, index) => ({ key: `column${index + 1}`, width }));
 
 		if (options.headers && sourceRows.length > 0) {
-			const headerRow = worksheet.addRow(
+			worksheet.addRow(
 				Array.from({ length: columnCount }, (_, index) => sourceRows[0][index] ?? '')
 			);
-			headerRow.height = 24;
-			headerRow.eachCell({ includeEmpty: true }, (cell) => {
-				cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-				cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E8C86' } };
-				cell.alignment = { vertical: 'middle' };
-			});
-			worksheet.views = [{ state: 'frozen', ySplit: 1 }];
 		}
 
 		for (let start = 0; start < dataRows.length; start += 2500) {

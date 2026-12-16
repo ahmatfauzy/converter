@@ -60,10 +60,16 @@ describe('CSV parsing', () => {
 });
 
 describe('safe Excel cell values', () => {
-	it('keeps leading zeroes, long identifiers and identifier columns as text', () => {
-		expect(inferCellValue('00123')).toBe('00123');
+	it('removes numeric leading zeroes while preserving identifier text and numeric precision', () => {
+		expect(inferCellValue('01')).toBe(1);
+		expect(inferCellValue('00123')).toBe(123);
+		expect(inferCellValue('01', 'Customer ID')).toBe('1');
+		expect(inferCellValue('01.50')).toBe(1.5);
+		expect(inferCellValue('001A')).toBe('001A');
+		expect(inferCellValue('000')).toBe(0);
 		expect(inferCellValue('1234567890123456')).toBe('1234567890123456');
 		expect(inferCellValue('12345', 'Customer ID')).toBe('12345');
+		expect(inferCellValue('0001234567890123456')).toBe('1234567890123456');
 	});
 
 	it('exports safe integers and decimals as numbers', () => {

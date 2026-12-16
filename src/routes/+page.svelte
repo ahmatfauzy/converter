@@ -754,8 +754,8 @@
 						</button>
 					</div>
 					<p class="local-note">
-						Safe numbers stay numeric for Excel formats like Accounting. IDs, leading zeroes, long
-						numbers, and formula-like values stay as text.
+						Safe numbers stay numeric for Excel formats like Accounting. Leading zeroes are removed
+						from numeric values; long identifiers and formula-like values stay as text.
 					</p>
 				{/if}
 			</section>

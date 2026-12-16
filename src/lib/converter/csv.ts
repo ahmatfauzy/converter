@@ -217,28 +217,33 @@ const identifierHeader =
 
 export function inferCellValue(value: string, header = ''): string | number | null {
 	if (value === '') return null;
-	if (identifierHeader.test(header.trim())) return value;
 	if (/^[=+@]/.test(value)) return value;
+	const leadingZeroNumber = /^(-?)0+(\d+)(\.\d+)?$/.exec(value);
+	const significantDigits = leadingZeroNumber?.[2].replace(/^0+/, '') || '';
+	const normalizedValue = leadingZeroNumber
+		? `${Number(value) === 0 ? '' : leadingZeroNumber[1]}${significantDigits || '0'}${leadingZeroNumber[3] ?? ''}`
+		: value;
+	if (identifierHeader.test(header.trim())) return normalizedValue;
 
-	const integerMatch = /^(-?)(0|[1-9]\d*)$/.exec(value);
+	const integerMatch = /^(-?)(0|[1-9]\d*)$/.exec(normalizedValue);
 	if (integerMatch) {
 		const digits = integerMatch[2];
-		if (digits.length > 15 || (digits.length > 1 && digits.startsWith('0'))) return value;
-		const number = Number(value);
+		if (digits.length > 15) return normalizedValue;
+		const number = Number(normalizedValue);
 		if (Number.isSafeInteger(number)) return number;
-		return value;
+		return normalizedValue;
 	}
 
-	const decimalMatch = /^-?(?:0|[1-9]\d*)\.\d+$/.exec(value);
+	const decimalMatch = /^-?(?:0|[1-9]\d*)\.\d+$/.exec(normalizedValue);
 	if (decimalMatch) {
-		const significantDigits = value.replace(/[-.]/g, '').replace(/^0+/, '').length;
-		if (significantDigits <= 15) {
-			const number = Number(value);
+		const significantDecimalDigits = normalizedValue.replace(/[-.]/g, '').replace(/^0+/, '').length;
+		if (significantDecimalDigits <= 15) {
+			const number = Number(normalizedValue);
 			if (Number.isFinite(number)) return number;
 		}
 	}
 
-	return value;
+	return normalizedValue;
 }
 
 export function validateWorksheetName(value: string): string | null {

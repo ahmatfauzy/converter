@@ -10,7 +10,7 @@ FlipSheet converts CSV files into Excel workbooks in your browser. Files are pro
 - Pratinjau data, jumlah baris dan kolom, deteksi delimiter otomatis, serta pilihan delimiter koma, titik koma, tab, atau pipe.
 - Dukungan encoding UTF-8, Windows-1252, UTF-16 LE, dan UTF-16 BE.
 - Pilihan baris pertama sebagai header dan penyesuaian lebar kolom otomatis.
-- Kapitalisasi teks dipertahankan. ID, angka dengan nol di depan, angka panjang, dan nilai yang menyerupai formula dijaga sebagai teks; angka aman tetap bertipe angka di Excel.
+- Kapitalisasi teks dipertahankan. Nol di depan nilai numerik dihapus (misalnya `01` menjadi `1`); ID lain, angka panjang, dan nilai yang menyerupai formula dijaga sebagai teks. Angka aman tetap bertipe angka di Excel.
 - File diproses di browser menggunakan Web Worker. XLSX menggunakan format ExcelJS.
 - Menghormati preferensi reduced motion; halaman sukses menampilkan confetti fullscreen bila animasi diizinkan.
 

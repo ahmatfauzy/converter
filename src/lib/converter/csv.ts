@@ -4,6 +4,8 @@ export type DelimiterChoice = 'auto' | ',' | ';' | '\t' | '|';
 
 export const MAX_EXCEL_ROWS = 1_048_576;
 export const MAX_EXCEL_COLUMNS = 16_384;
+export const MAX_CSV_FILE_SIZE = 50 * 1024 * 1024;
+export const MAX_CSV_BATCH_SIZE = 100 * 1024 * 1024;
 
 export interface ParsedCsv {
 	rows: string[][];
@@ -215,14 +217,19 @@ export function parseCsvBytes(
 const identifierHeader =
 	/(?:^|[\s_-])(id|identifier|code|zip|postal|postcode|phone|telephone|mobile|account|sku|barcode|tracking|invoice|reference|ref|number|no)(?:$|[\s_-])/i;
 
+function removeNumericLeadingZeroes(value: string): string {
+	const match = /^(-?)0+(\d+)(\.\d+)?$/.exec(value);
+	if (!match) return value;
+
+	const integerDigits = match[2].replace(/^0+/, '') || '0';
+	const sign = Number(value) === 0 ? '' : match[1];
+	return `${sign}${integerDigits}${match[3] ?? ''}`;
+}
+
 export function inferCellValue(value: string, header = ''): string | number | null {
 	if (value === '') return null;
 	if (/^[=+@]/.test(value)) return value;
-	const leadingZeroNumber = /^(-?)0+(\d+)(\.\d+)?$/.exec(value);
-	const significantDigits = leadingZeroNumber?.[2].replace(/^0+/, '') || '';
-	const normalizedValue = leadingZeroNumber
-		? `${Number(value) === 0 ? '' : leadingZeroNumber[1]}${significantDigits || '0'}${leadingZeroNumber[3] ?? ''}`
-		: value;
+	const normalizedValue = removeNumericLeadingZeroes(value);
 	if (identifierHeader.test(header.trim())) return normalizedValue;
 
 	const integerMatch = /^(-?)(0|[1-9]\d*)$/.exec(normalizedValue);
@@ -244,6 +251,45 @@ export function inferCellValue(value: string, header = ''): string | number | nu
 	}
 
 	return normalizedValue;
+}
+
+export function inferCellNumberFormat(value: string, header = ''): string | undefined {
+	if (value === '' || /^[=+@]/.test(value) || identifierHeader.test(header.trim()))
+		return undefined;
+
+	const normalizedValue = removeNumericLeadingZeroes(value);
+	const decimal = /^-?(?:0|[1-9]\d*)\.(\d+)$/.exec(normalizedValue);
+	if (!decimal) return undefined;
+
+	const significantDigits = normalizedValue.replace(/[-.]/g, '').replace(/^0+/, '').length;
+	if (significantDigits > 15 || !Number.isFinite(Number(normalizedValue))) return undefined;
+	return `0.${'0'.repeat(decimal[1].length)}`;
+}
+
+export function formatCellValueForPreview(value: string, header = ''): string {
+	const inferred = inferCellValue(value, header);
+	if (inferred === null) return '';
+	if (typeof inferred === 'number' && inferCellNumberFormat(value, header)) {
+		return removeNumericLeadingZeroes(value);
+	}
+	return String(inferred);
+}
+
+export function validateCsvFiles(files: readonly Pick<File, 'name' | 'size'>[]): string | null {
+	for (const file of files) {
+		if (!file.name.toLowerCase().endsWith('.csv')) {
+			return `${file.name} bukan file CSV. Pilih file dengan ekstensi .csv.`;
+		}
+		if (file.size === 0) return `${file.name} kosong. Pilih file yang memiliki data.`;
+		if (file.size > MAX_CSV_FILE_SIZE) {
+			return `${file.name} melebihi batas ukuran ${formatFileSize(MAX_CSV_FILE_SIZE)}.`;
+		}
+	}
+	const totalSize = files.reduce((total, file) => total + file.size, 0);
+	if (totalSize > MAX_CSV_BATCH_SIZE) {
+		return `Total ukuran file melebihi batas batch ${formatFileSize(MAX_CSV_BATCH_SIZE)}. Pilih file dengan total ukuran yang lebih kecil.`;
+	}
+	return null;
 }
 
 export function validateWorksheetName(value: string): string | null {

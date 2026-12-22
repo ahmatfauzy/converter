@@ -2,6 +2,7 @@
 
 import ExcelJS from 'exceljs';
 import {
+	inferCellNumberFormat,
 	inferCellValue,
 	parseCsvBytes,
 	toXlsxFilename,
@@ -138,14 +139,20 @@ async function makeWorkbook(options: Extract<WorkerRequest, { type: 'convert' }>
 			const end = Math.min(start + 2500, dataRows.length);
 			for (let rowIndex = start; rowIndex < end; rowIndex += 1) {
 				const source = dataRows[rowIndex];
-				worksheet.addRow(
-					Array.from({ length: columnCount }, (_, columnIndex) =>
-						inferCellValue(
-							source[columnIndex] ?? '',
-							options.headers ? String(headerValues[columnIndex] ?? '') : ''
-						)
-					)
+				const row = worksheet.addRow(
+					Array.from({ length: columnCount }, (_, columnIndex) => {
+						const value = source[columnIndex] ?? '';
+						const header = options.headers ? String(headerValues[columnIndex] ?? '') : '';
+						return inferCellValue(value, header);
+					})
 				);
+				for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+					const numberFormat = inferCellNumberFormat(
+						source[columnIndex] ?? '',
+						options.headers ? String(headerValues[columnIndex] ?? '') : ''
+					);
+					if (numberFormat) row.getCell(columnIndex + 1).numFmt = numberFormat;
+				}
 			}
 			const progressRatio = end / dataRows.length;
 			progress(

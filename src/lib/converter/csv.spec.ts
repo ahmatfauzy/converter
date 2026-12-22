@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
 	decodeCsv,
 	detectDelimiter,
+	formatCellValueForPreview,
+	inferCellNumberFormat,
 	inferCellValue,
+	MAX_CSV_BATCH_SIZE,
+	MAX_CSV_FILE_SIZE,
 	parseCsvBytes,
 	parseCsvText,
+	validateCsvFiles,
 	validateWorksheetName
 } from './csv';
 
@@ -65,6 +70,8 @@ describe('safe Excel cell values', () => {
 		expect(inferCellValue('00123')).toBe(123);
 		expect(inferCellValue('01', 'Customer ID')).toBe('1');
 		expect(inferCellValue('01.50')).toBe(1.5);
+		expect(inferCellValue('01.20')).toBe(1.2);
+		expect(inferCellValue('01.20', 'Customer ID')).toBe('1.20');
 		expect(inferCellValue('001A')).toBe('001A');
 		expect(inferCellValue('000')).toBe(0);
 		expect(inferCellValue('1234567890123456')).toBe('1234567890123456');
@@ -74,14 +81,48 @@ describe('safe Excel cell values', () => {
 
 	it('exports safe integers and decimals as numbers', () => {
 		expect(inferCellValue('125000', 'Price')).toBe(125000);
+		expect(inferCellValue('10')).toBe(10);
 		expect(inferCellValue('-24')).toBe(-24);
 		expect(inferCellValue('12.50', 'Amount')).toBe(12.5);
+		expect(inferCellNumberFormat('01.20')).toBe('0.00');
+		expect(inferCellNumberFormat('1.200')).toBe('0.000');
+		expect(inferCellNumberFormat('10')).toBeUndefined();
+		expect(inferCellNumberFormat('01.20', 'Customer ID')).toBeUndefined();
 	});
 
 	it('keeps formula-like text as text and empty cells blank', () => {
 		expect(inferCellValue('=SUM(A1:A2)')).toBe('=SUM(A1:A2)');
 		expect(inferCellValue('+cmd|/C calc.exe')).toBe('+cmd|/C calc.exe');
 		expect(inferCellValue('')).toBeNull();
+	});
+
+	it('shows preview values as they will appear in Excel', () => {
+		expect(formatCellValueForPreview('01')).toBe('1');
+		expect(formatCellValueForPreview('10')).toBe('10');
+		expect(formatCellValueForPreview('1.20')).toBe('1.20');
+		expect(formatCellValueForPreview('01.20')).toBe('1.20');
+		expect(formatCellValueForPreview('01.20', 'Customer ID')).toBe('1.20');
+		expect(formatCellValueForPreview('=A1+1')).toBe('=A1+1');
+	});
+
+	it('validates per-file and total batch size limits', () => {
+		expect(validateCsvFiles([{ name: 'a.csv', size: MAX_CSV_FILE_SIZE }])).toBeNull();
+		expect(
+			validateCsvFiles([
+				{ name: 'a.csv', size: MAX_CSV_FILE_SIZE },
+				{ name: 'b.csv', size: MAX_CSV_BATCH_SIZE - MAX_CSV_FILE_SIZE }
+			])
+		).toBeNull();
+		expect(
+			validateCsvFiles([
+				{ name: 'a.csv', size: 40 * 1024 * 1024 },
+				{ name: 'b.csv', size: 40 * 1024 * 1024 },
+				{ name: 'c.csv', size: 20 * 1024 * 1024 + 1 }
+			])
+		).toContain('Total ukuran file melebihi batas batch');
+		expect(validateCsvFiles([{ name: 'large.csv', size: MAX_CSV_FILE_SIZE + 1 }])).toContain(
+			'melebihi batas ukuran'
+		);
 	});
 
 	it('validates worksheet names against Excel restrictions', () => {

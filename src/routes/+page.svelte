@@ -3,8 +3,12 @@
 	import { Confetti } from 'svelte-confetti';
 	import StepIndicator from '#lib/components/flipsheet/StepIndicator.svelte';
 	import {
+		formatCellValueForPreview,
 		formatFileSize,
+		MAX_CSV_BATCH_SIZE,
+		MAX_CSV_FILE_SIZE,
 		validateOutputFilename,
+		validateCsvFiles,
 		validateWorksheetName,
 		type DelimiterChoice,
 		type EncodingChoice
@@ -49,8 +53,6 @@
 	type ParseResult = Extract<WorkerMessage, { type: 'parsed' }>;
 	type ConvertResult = Extract<WorkerMessage, { type: 'converted' }>;
 	type GsapInstance = typeof import('gsap').gsap;
-	const MAX_FILE_SIZE = 50 * 1024 * 1024;
-
 	let pageState = $state<PageState>('landing');
 	let conversionWorker: Worker | undefined;
 	let animationRoot = $state<HTMLElement | undefined>(undefined);
@@ -286,19 +288,10 @@
 	async function chooseFiles(files: File[]) {
 		if (files.length === 0 || isWorking) return;
 		errorMessage = '';
-		for (const file of files) {
-			if (!file.name.toLowerCase().endsWith('.csv')) {
-				errorMessage = `${file.name} bukan file CSV. Pilih file dengan ekstensi .csv.`;
-				return;
-			}
-			if (file.size === 0) {
-				errorMessage = `${file.name} kosong. Pilih file yang memiliki data.`;
-				return;
-			}
-			if (file.size > MAX_FILE_SIZE) {
-				errorMessage = `${file.name} melebihi batas ukuran ${formatFileSize(MAX_FILE_SIZE)}.`;
-				return;
-			}
+		const validationError = validateCsvFiles(files);
+		if (validationError) {
+			errorMessage = validationError;
+			return;
 		}
 
 		selectedFiles = files;
@@ -500,7 +493,9 @@
 						<span aria-hidden="true">＋</span> Choose CSV files
 					</button>
 					<div class="small">
-						Select multiple .csv files · Up to {formatFileSize(MAX_FILE_SIZE)} each
+						Select multiple .csv files · Up to {formatFileSize(MAX_CSV_FILE_SIZE)} each, {formatFileSize(
+							MAX_CSV_BATCH_SIZE
+						)} total
 					</div>
 					{#if isWorking && operation === 'parse'}
 						<div class="progress-state" aria-live="polite">
@@ -623,6 +618,10 @@
 					<h2 class="section-title">
 						Data preview <span class="small">First {previewRows.length} rows</span>
 					</h2>
+					<p class="preview-hint small">
+						Values are shown as they will appear in Excel. Numeric leading zeroes are removed;
+						decimal places are preserved.
+					</p>
 					{#if isWorking && operation === 'parse'}
 						<div class="preview-loading" aria-live="polite">Reading CSV data…</div>
 					{:else if parsedData}
@@ -645,11 +644,17 @@
 										<tr>
 											<th scope="row">
 												{rowIndex + 1}
-											</th>{#each previewHeaders as heading, columnIndex (`${columnIndex}:${heading}`)}<td
-													aria-label={`${heading}: ${row[columnIndex] ?? ''}`}
-													title={row[columnIndex] ?? ''}
+											</th>{#each previewHeaders as heading, columnIndex (`${columnIndex}:${heading}`)}{@const rawValue =
+													row[columnIndex] ?? ''}{@const displayValue = formatCellValueForPreview(
+													rawValue,
+													firstRowIsHeader ? heading : ''
+												)}<td
+													aria-label={`${heading}: ${displayValue || 'blank'}`}
+													title={displayValue === rawValue
+														? displayValue
+														: `CSV: ${rawValue} → Excel: ${displayValue}`}
 												>
-													{row[columnIndex] || '\u00a0'}
+													{displayValue || '\u00a0'}
 												</td>{/each}
 										</tr>
 									{:else}
@@ -755,7 +760,8 @@
 					</div>
 					<p class="local-note">
 						Safe numbers stay numeric for Excel formats like Accounting. Leading zeroes are removed
-						from numeric values; long identifiers and formula-like values stay as text.
+						from numbers while trailing decimal zeroes stay visible; long identifiers and
+						formula-like values stay as text.
 					</p>
 				{/if}
 			</section>
